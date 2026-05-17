@@ -1,0 +1,438 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  SELLER
+  PROVIDER
+  INFLUENCER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  PAID
+  FAILED
+  REFUNDED
+  COD_PENDING
+}
+
+enum BookingStatus {
+  REQUESTED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum LocationMode {
+  STUDIO
+  HOME
+  VIRTUAL
+  HYBRID
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FLAGGED
+}
+
+model User {
+  id                String              @id @default(uuid())
+  name              String
+  email             String              @unique
+  passwordHash      String?
+  avatarUrl         String?
+  phone             String?
+  roles             Role[]              @default([CUSTOMER])
+  loyaltyPoints     Int                 @default(0)
+  beautyProfile     Json?
+  preferences       Json?
+  isVerified        Boolean             @default(false)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  products          Product[]           @relation("SellerProducts")
+  services          Service[]
+  orders            Order[]
+  bookings          Booking[]           @relation("CustomerBookings")
+  providerBookings  Booking[]           @relation("ProviderBookings")
+  reviews           Review[]
+  wallet            Wallet?
+  affiliateProfile  AffiliateProfile?
+  campaigns         InfluencerCampaign[]
+  chats             ChatParticipant[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  addresses         Address[]
+}
+
+model Address {
+  id          String   @id @default(uuid())
+  userId      String
+  label       String
+  line1       String
+  line2       String?
+  city        String
+  region      String
+  country     String
+  postalCode  String
+  isDefault   Boolean  @default(false)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Brand {
+  id              String    @id @default(uuid())
+  name            String    @unique
+  slug            String    @unique
+  logoUrl         String?
+  verified        Boolean   @default(false)
+  commissionRate  Decimal   @default(12.5)
+  products        Product[]
+  createdAt       DateTime  @default(now())
+}
+
+model Category {
+  id        String     @id @default(uuid())
+  name      String
+  slug      String     @unique
+  parentId  String?
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children  Category[] @relation("CategoryTree")
+  products  Product[]
+  services  Service[]
+}
+
+model Product {
+  id                 String             @id @default(uuid())
+  sellerId           String
+  brandId            String?
+  categoryId         String
+  name               String
+  slug               String             @unique
+  description        String
+  price              Decimal
+  compareAtPrice     Decimal?
+  currency           String             @default("USD")
+  images             String[]
+  tags               String[]
+  ingredients        String[]
+  shadeRange         Json?
+  variants           ProductVariant[]
+  stock              Int                @default(0)
+  rating             Decimal            @default(0)
+  reviewCount        Int                @default(0)
+  isFlashSale        Boolean            @default(false)
+  seo                Json?
+  moderationStatus   ModerationStatus   @default(PENDING)
+  seller             User               @relation("SellerProducts", fields: [sellerId], references: [id])
+  brand              Brand?             @relation(fields: [brandId], references: [id])
+  category           Category           @relation(fields: [categoryId], references: [id])
+  orderItems         OrderItem[]
+  reviews            Review[]
+  affiliateLinks     AffiliateLink[]
+  livestreamProducts LivestreamProduct[]
+  analytics          AnalyticsEvent[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([categoryId, price])
+  @@index([sellerId])
+  @@index([tags])
+}
+
+model ProductVariant {
+  id        String  @id @default(uuid())
+  productId String
+  name      String
+  sku       String  @unique
+  price     Decimal?
+  stock     Int     @default(0)
+  attrs     Json
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model Service {
+  id              String        @id @default(uuid())
+  providerId      String
+  categoryId      String?
+  title           String
+  slug            String        @unique
+  description     String
+  price           Decimal
+  durationMinutes Int
+  locationMode    LocationMode
+  serviceAreaKm   Int           @default(0)
+  portfolio        String[]
+  availability    Json
+  dynamicPricing  Json?
+  rating          Decimal       @default(0)
+  reviewCount     Int           @default(0)
+  provider        User          @relation(fields: [providerId], references: [id])
+  category        Category?     @relation(fields: [categoryId], references: [id])
+  bookings        Booking[]
+  reviews         Review[]
+  createdAt       DateTime      @default(now())
+
+  @@index([providerId])
+  @@index([locationMode])
+}
+
+model Booking {
+  id          String        @id @default(uuid())
+  customerId  String
+  providerId  String
+  serviceId   String
+  startsAt    DateTime
+  endsAt      DateTime
+  status      BookingStatus @default(REQUESTED)
+  notes       String?
+  address     Json?
+  videoUrl    String?
+  total       Decimal
+  customer    User          @relation("CustomerBookings", fields: [customerId], references: [id])
+  provider    User          @relation("ProviderBookings", fields: [providerId], references: [id])
+  service     Service       @relation(fields: [serviceId], references: [id])
+  payment     Payment?
+  createdAt   DateTime      @default(now())
+
+  @@index([providerId, startsAt])
+  @@index([customerId])
+}
+
+model Order {
+  id             String        @id @default(uuid())
+  customerId     String
+  status         OrderStatus   @default(PENDING)
+  subtotal       Decimal
+  discountTotal  Decimal       @default(0)
+  shippingTotal  Decimal       @default(0)
+  taxTotal       Decimal       @default(0)
+  grandTotal     Decimal
+  currency       String        @default("USD")
+  shippingAddress Json
+  tracking       Json?
+  customer       User          @relation(fields: [customerId], references: [id])
+  items          OrderItem[]
+  payment        Payment?
+  couponId       String?
+  coupon         Coupon?       @relation(fields: [couponId], references: [id])
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status])
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  productId String
+  quantity  Int
+  unitPrice Decimal
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
+}
+
+model Payment {
+  id               String        @id @default(uuid())
+  orderId          String?       @unique
+  bookingId        String?       @unique
+  provider         String
+  providerRef      String?
+  method           String
+  status           PaymentStatus @default(PENDING)
+  amount           Decimal
+  currency         String        @default("USD")
+  order            Order?        @relation(fields: [orderId], references: [id])
+  booking          Booking?      @relation(fields: [bookingId], references: [id])
+  createdAt        DateTime      @default(now())
+}
+
+model Review {
+  id               String           @id @default(uuid())
+  userId           String
+  productId        String?
+  serviceId        String?
+  rating           Int
+  body             String
+  images           String[]
+  moderationStatus ModerationStatus  @default(PENDING)
+  sentiment        Json?
+  user             User             @relation(fields: [userId], references: [id])
+  product          Product?         @relation(fields: [productId], references: [id])
+  service          Service?         @relation(fields: [serviceId], references: [id])
+  createdAt        DateTime         @default(now())
+}
+
+model Chat {
+  id           String            @id @default(uuid())
+  topic        String?
+  participants ChatParticipant[]
+  messages     Message[]
+  createdAt    DateTime          @default(now())
+}
+
+model ChatParticipant {
+  id     String @id @default(uuid())
+  chatId String
+  userId String
+  chat   Chat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, userId])
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  chatId    String
+  senderId  String
+  body      String
+  mediaUrl  String?
+  readAt    DateTime?
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model AffiliateProfile {
+  id              String          @id @default(uuid())
+  userId          String          @unique
+  handle          String          @unique
+  bio             String?
+  commissionRate  Decimal         @default(8)
+  storefrontTheme Json?
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  links           AffiliateLink[]
+  commissions     Commission[]
+}
+
+model AffiliateLink {
+  id          String           @id @default(uuid())
+  profileId   String
+  productId   String
+  code        String           @unique
+  clicks      Int              @default(0)
+  conversions Int              @default(0)
+  profile     AffiliateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  product     Product          @relation(fields: [productId], references: [id])
+}
+
+model Commission {
+  id          String           @id @default(uuid())
+  profileId   String
+  orderId     String
+  amount      Decimal
+  status      String           @default("PENDING")
+  profile     AffiliateProfile @relation(fields: [profileId], references: [id])
+  createdAt   DateTime         @default(now())
+}
+
+model InfluencerCampaign {
+  id          String   @id @default(uuid())
+  influencerId String
+  brandId     String?
+  title       String
+  brief       String
+  budget      Decimal
+  startsAt    DateTime
+  endsAt      DateTime
+  metrics     Json
+  influencer  User     @relation(fields: [influencerId], references: [id])
+}
+
+model Coupon {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  description String
+  type        String
+  value       Decimal
+  startsAt    DateTime
+  endsAt      DateTime
+  usageLimit  Int?
+  orders      Order[]
+}
+
+model Wallet {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  balance   Decimal  @default(0)
+  currency  String   @default("USD")
+  ledger    Json
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LivestreamSession {
+  id          String              @id @default(uuid())
+  hostId      String
+  title       String
+  startsAt    DateTime
+  endedAt     DateTime?
+  playbackUrl String?
+  status      String              @default("SCHEDULED")
+  comments    Json
+  products    LivestreamProduct[]
+}
+
+model LivestreamProduct {
+  id            String            @id @default(uuid())
+  livestreamId  String
+  productId     String
+  pinnedAt      DateTime?
+  livestream    LivestreamSession @relation(fields: [livestreamId], references: [id], onDelete: Cascade)
+  product       Product           @relation(fields: [productId], references: [id])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(uuid())
+  type      String
+  userId    String?
+  productId String?
+  metadata  Json
+  product   Product? @relation(fields: [productId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([type, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  actor     User     @relation(fields: [actorId], references: [id])
+  createdAt DateTime @default(now())
+}
